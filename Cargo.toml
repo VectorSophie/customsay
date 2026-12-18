@@ -12,6 +12,7 @@ lazy_static = "1.4"
 clap = {version = "~4.4.0", features = ["derive"]}
 crossterm = "0.27"
 tokio = { version = "1.47", features = ["full"] }
+vcts-ttylib = { git = "https://github.com/VectorSophie/vcts-ttylib", rev = "777bfa044849b9a4eaa4ae2e2461ab925b648afc", default-features = false, features = ["crossterm-0_27"] }
 
 [package.metadata.deb]
 maintainer = "VectorSophie <jay7math@gmail.com>"

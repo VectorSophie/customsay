@@ -1,16 +1,16 @@
 use crate::frames::AnimatedFrames;
 use crate::presets::Layout;
 use crossterm::{
-    cursor::{MoveTo, Hide, Show},
     event::{self, Event, KeyCode, KeyModifiers},
-    execute,
-    style::Print,
-    terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
+    terminal,
 };
-use std::io::{self, stdout, Write};
+use std::io::{self, stdout};
 use tokio::time::{Duration as TokioDuration, sleep};
 use tokio::sync::broadcast;
 use std::time::Duration;
+use vcts_ttylib::output::Renderer;
+use vcts_ttylib::session::{self, crossterm_backend, Session, SessionOptions};
+use vcts_ttylib::{Attrs, Color, ColorMode, FrameBuffer};
 
 pub fn create_speech_bubble_with_tail(text: &str, max_width: usize) -> Vec<String> {
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -100,18 +100,71 @@ pub fn compose<'a>(
     out
 }
 
-pub fn setup_terminal() -> io::Result<()> {
-    let mut stdout = stdout();
-    execute!(stdout, EnterAlternateScreen, Hide)?;
-    terminal::enable_raw_mode()?;
-    Ok(())
+/// The terminal modes in effect while animating; restored on drop, and by
+/// the panic hook installed in [`setup_terminal`].
+pub type TerminalSession = Session<crossterm_backend::CrosstermBackend>;
+
+pub fn setup_terminal() -> io::Result<TerminalSession> {
+    session::install_panic_hook(crossterm_backend::restore_if_active);
+    crossterm_backend::enter(SessionOptions::fullscreen())
 }
 
-pub fn cleanup_terminal() -> io::Result<()> {
-    let mut stdout = stdout();
-    terminal::disable_raw_mode()?;
-    execute!(stdout, Show, LeaveAlternateScreen)?;
-    Ok(())
+pub fn cleanup_terminal(mut session: TerminalSession) -> io::Result<()> {
+    session.restore()
+}
+
+/// The frame being drawn and the renderer that sends only the cells that
+/// changed since the previous frame (one write per frame, no clear).
+pub struct Screen {
+    fb: FrameBuffer,
+    renderer: Renderer,
+}
+
+impl Screen {
+    pub fn new() -> Screen {
+        Screen { fb: FrameBuffer::new(0, 0), renderer: Renderer::new(ColorMode::detect()) }
+    }
+
+    /// Lay out one frame for a `width` x `height` terminal, as the terminal
+    /// would show it after clearing and printing each placed line.
+    pub fn draw(&mut self, placed: &[(u16, u16, &str)], width: u16, height: u16) {
+        if self.fb.size() != (width, height) {
+            self.fb.resize(width, height);
+        }
+        self.fb.clear();
+        for &(x, y, line) in placed {
+            put_line(&mut self.fb, x, y, line);
+        }
+    }
+
+    pub fn present(&mut self) -> io::Result<()> {
+        self.renderer.present(&self.fb, &mut stdout()).map(|_| ())
+    }
+
+    #[cfg(test)]
+    fn text(&self) -> String {
+        self.fb.to_text()
+    }
+}
+
+impl Default for Screen {
+    fn default() -> Screen {
+        Screen::new()
+    }
+}
+
+/// Print `line` at `(x, y)`. A tab moves to the next multiple of 8 columns
+/// without drawing, like a terminal's default tab stops; text past the right
+/// edge is cut off.
+fn put_line(fb: &mut FrameBuffer, x: u16, y: u16, line: &str) {
+    let mut col = i32::from(x);
+    for (i, part) in line.split('\t').enumerate() {
+        if i > 0 {
+            col = (col / 8 + 1) * 8;
+            col = col.min(i32::from(fb.width().saturating_sub(1)));
+        }
+        col = fb.put_str(col, i32::from(y), part, Color::Default, Color::Default, Attrs::NONE);
+    }
 }
 
 pub fn spawn_exit_listener(exit_tx: broadcast::Sender<()>) {
@@ -142,11 +195,10 @@ pub async fn display_animation_once(
     frames: &AnimatedFrames,
     layout: &Layout,
     text: Option<&str>,
+    screen: &mut Screen,
     mut exit_rx: broadcast::Receiver<()>
 ) -> io::Result<bool> {
     let bubble = text.map(|t| create_speech_bubble_with_tail(t, layout.bubble_max_width));
-    let (term_width, term_height) = terminal::size()?;
-    let mut stdout = stdout();
 
     for (current_frame, interval) in frames.iter() {
         // Check for exit signal at the start of each frame
@@ -154,14 +206,11 @@ pub async fn display_animation_once(
             return Ok(true); // Exit requested
         }
 
-        // Clear screen
-        execute!(stdout, Clear(ClearType::All))?;
-
-        for (x, y, line) in compose(&current_frame.lines, bubble.as_deref(), layout, term_width, term_height) {
-            execute!(stdout, MoveTo(x, y), Print(line))?;
-        }
-
-        stdout.flush()?;
+        // Read the size every frame so a resized terminal is laid out again.
+        let (term_width, term_height) = terminal::size()?;
+        let placed = compose(&current_frame.lines, bubble.as_deref(), layout, term_width, term_height);
+        screen.draw(&placed, term_width, term_height);
+        screen.present()?;
 
         // Use tokio::select! to wait for either frame duration or exit signal
         let frame_duration = TokioDuration::from_millis(interval);
@@ -229,6 +278,45 @@ mod tests {
     #[test]
     fn animate_golden_tiny() {
         golden("animate_tiny.txt", &render_cycle("tests/fixtures/tiny", None, 30, 8));
+    }
+
+    /// The same cycle drawn through the frame buffer that is sent to the
+    /// terminal, in the golden-file format.
+    fn render_cycle_screen(dir: &str, text: Option<&str>, w: u16, h: u16) -> String {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+        let resolved = presets::resolve_dir(&dir).unwrap();
+        let layout = resolved.layout;
+        let bubble = text.map(|t| create_speech_bubble_with_tail(t, layout.bubble_max_width));
+        let mut screen = Screen::new();
+        let mut out = String::new();
+        for (n, (frame, interval)) in resolved.frames.iter().enumerate() {
+            screen.draw(&compose(&frame.lines, bubble.as_deref(), &layout, w, h), w, h);
+            out.push_str(&format!("--- frame {n} ({interval} ms) ---\n"));
+            for row in screen.text().lines() {
+                out.push_str(row.trim_end());
+                out.push('\n');
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn screen_matches_goldens() {
+        let text = "hello there, this text wraps inside the bubble";
+        golden("say_tiny.txt", &render_cycle_screen("tests/fixtures/tiny", Some(text), 60, 12));
+        golden("animate_tiny.txt", &render_cycle_screen("tests/fixtures/tiny", None, 30, 8));
+    }
+
+    #[test]
+    fn screen_draws_wide_text_tabs_and_clips() {
+        let mut screen = Screen::new();
+        // Korean text is two columns per syllable; a tab advances to column 8
+        // (or the last column) without drawing; text past the edge is cut.
+        screen.draw(&[(0, 0, "가나 x"), (1, 1, "a\tb"), (6, 2, "abcdef"), (0, 3, "\t\tz")], 10, 4);
+        assert_eq!(screen.text(), "가나 x    \n a      b \n      abcd\n         z\n");
+        // A smaller frame afterwards leaves nothing of the previous one.
+        screen.draw(&[(0, 0, "q")], 4, 2);
+        assert_eq!(screen.text(), "q   \n    \n");
     }
 
     #[test]

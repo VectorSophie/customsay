@@ -4,7 +4,7 @@ mod display;
 mod presets;
 
 use crate::cli::{Cli, Commands};
-use crate::display::{display_animation_once, check_terminal_size, setup_terminal, cleanup_terminal, spawn_exit_listener};
+use crate::display::{display_animation_once, check_terminal_size, setup_terminal, cleanup_terminal, spawn_exit_listener, Screen};
 use clap::Parser;
 use tokio::sync::broadcast;
 
@@ -46,10 +46,14 @@ async fn run(resolved: &presets::Resolved, text: Option<&str>) {
         return;
     }
 
-    if let Err(e) = setup_terminal() {
-        eprintln!("Error setting up terminal: {e}");
-        std::process::exit(1);
-    }
+    let session = match setup_terminal() {
+        Ok(session) => session,
+        Err(e) => {
+            eprintln!("Error setting up terminal: {e}");
+            std::process::exit(1);
+        }
+    };
+    let mut screen = Screen::new();
 
     // Create broadcast channel for exit signals
     let (exit_tx, _) = broadcast::channel::<()>(1);
@@ -59,7 +63,7 @@ async fn run(resolved: &presets::Resolved, text: Option<&str>) {
 
     loop {
         let exit_rx = exit_tx.subscribe();
-        match display_animation_once(frames, layout, text, exit_rx).await {
+        match display_animation_once(frames, layout, text, &mut screen, exit_rx).await {
             Ok(should_exit) => {
                 if should_exit {
                     break;
@@ -72,7 +76,7 @@ async fn run(resolved: &presets::Resolved, text: Option<&str>) {
         }
     }
 
-    if let Err(e) = cleanup_terminal() {
+    if let Err(e) = cleanup_terminal(session) {
         eprintln!("Error cleaning up terminal: {e}");
         std::process::exit(1);
     }
