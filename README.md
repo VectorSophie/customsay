@@ -88,18 +88,43 @@ Want to create your own version with a different character? You can easily conve
 
 For manual setup and advanced customization, see [Custom.md](Custom.md)
 
+## Presets
+
+A preset is a named frame set with its display defaults. `custom` (the frames
+compiled in by the setup script) is the default, so commands without
+`--preset` behave as before.
+
+```sh
+customsay presets                       # list presets and whether they are available
+customsay --preset yisang say "Hello"   # use a preset
+customsay --frames ./frames animate     # load frame_NNN.txt files at runtime, no rebuild
+```
+
+Imported presets are read from `$CUSTOMSAY_PRESETS_DIR/<name>/`, falling back to
+`$XDG_DATA_HOME/customsay/presets/<name>/`, `~/.local/share/customsay/presets/<name>/`
+or `%APPDATA%\customsay\presets\<name>\`. Frames are `frame_NNN.txt` files;
+`frame_000.txt` is skipped when later frames exist, as in the setup script.
+
+The `yisang` preset does not ship any art: Yi Sang is a Limbus Company
+character (Project Moon). To use it, copy `frames/frame_*.txt` from a
+[yisangsay](https://github.com/VectorSophie/yisangsay-independent) checkout
+into the `yisang` presets directory. customsay prints the expected path if the
+frames are missing.
+
 ## Usage
 
 ```
-Usage: customsay <COMMAND>
+Usage: customsay [OPTIONS] <COMMAND>
 
 Commands:
-  say        Display Yi Sang saying the provided text
-  animate    Display an animated Yi Sang
-  freestyle  Display Yi Sang in freestyle mode. Pretty cool for ricing btw
-  help       Print this message or the help of the given subcommand(s)
+  say      Display your character saying the provided text
+  animate  Display an animated version of your character
+  presets  List available presets and whether their frames are available
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
-  -h, --help     Print help
-  -V, --version  Print version
+      --preset <NAME>  Character preset to use (see `presets`); default: the frames built in by setup.sh
+      --frames <DIR>   Load frame_NNN.txt files from DIR at runtime instead of a preset
+  -h, --help           Print help
+  -V, --version        Print version
 ```

@@ -1,0 +1,39 @@
+--- frame 0 (100 ms) ---
+
+
+
+  .-1-.    ┌──────────────────────────────┐
+ ( o o )   │ hello there, this text wraps │
+  |   |    │ inside the bubble            │
+  '---'    └──────────────────────────────┘
+ frame 1      /
+             /
+            /
+
+
+--- frame 1 (100 ms) ---
+
+
+
+  .-2-.    ┌──────────────────────────────┐
+ ( o o )   │ hello there, this text wraps │
+  | ^ |    │ inside the bubble            │
+  '---'    └──────────────────────────────┘
+ frame 2      /
+             /
+            /
+
+
+--- frame 2 (100 ms) ---
+
+
+
+  .-3-.    ┌──────────────────────────────┐
+ ( o o )   │ hello there, this text wraps │
+  |   |    │ inside the bubble            │
+  '---'    └──────────────────────────────┘
+ frame 3      /
+             /
+            /
+
+

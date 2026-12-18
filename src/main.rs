@@ -1,9 +1,9 @@
 mod cli;
 mod frames;
 mod display;
+mod presets;
 
 use crate::cli::{Cli, Commands};
-use crate::frames::ANIMATE_FRAMES;
 use crate::display::{display_animation_once, check_terminal_size, setup_terminal, cleanup_terminal, spawn_exit_listener};
 use clap::Parser;
 use tokio::sync::broadcast;
@@ -12,84 +12,68 @@ use tokio::sync::broadcast;
 async fn main() {
     let cli = Cli::parse();
 
-    match cli.command {
-        Commands::Say { text } => {
-            let frames = &*ANIMATE_FRAMES;
+    let text = match cli.command {
+        Commands::Presets => {
+            print!("{}", presets::list_text(presets::presets_root().as_deref()));
+            return;
+        }
+        Commands::Say { text } => Some(text),
+        Commands::Animate { text } => text,
+    };
 
-            if !check_terminal_size().unwrap_or(false) {
-                println!("your terminal is too small for yi sang");
-                return;
-            }
+    let resolved = match (&cli.frames, &cli.preset) {
+        (Some(dir), _) => presets::resolve_dir(dir),
+        (None, name) => presets::find(name.as_deref().unwrap_or(presets::DEFAULT_PRESET))
+            .and_then(|p| presets::resolve(p, presets::presets_root().as_deref())),
+    };
+    let resolved = match resolved {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+    };
 
-            if let Err(e) = setup_terminal() {
-                eprintln!("Error setting up terminal: {e}");
-                std::process::exit(1);
-            }
+    run(&resolved, text.as_deref()).await;
+}
 
-            // Create broadcast channel for exit signals
-            let (exit_tx, _) = broadcast::channel::<()>(1);
+async fn run(resolved: &presets::Resolved, text: Option<&str>) {
+    let frames = &resolved.frames;
+    let layout = &resolved.layout;
 
-            // Spawn the exit listener
-            spawn_exit_listener(exit_tx.clone());
+    if !check_terminal_size(layout).unwrap_or(false) {
+        println!("{}", resolved.too_small_message);
+        return;
+    }
 
-            loop {
-                let exit_rx = exit_tx.subscribe();
-                match display_animation_once(frames, Some(&text), exit_rx).await {
-                    Ok(should_exit) => {
-                        if should_exit {
-                            break;
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("Error during animation: {e}");
-                        break;
-                    }
+    if let Err(e) = setup_terminal() {
+        eprintln!("Error setting up terminal: {e}");
+        std::process::exit(1);
+    }
+
+    // Create broadcast channel for exit signals
+    let (exit_tx, _) = broadcast::channel::<()>(1);
+
+    // Spawn the exit listener
+    spawn_exit_listener(exit_tx.clone());
+
+    loop {
+        let exit_rx = exit_tx.subscribe();
+        match display_animation_once(frames, layout, text, exit_rx).await {
+            Ok(should_exit) => {
+                if should_exit {
+                    break;
                 }
             }
-
-            if let Err(e) = cleanup_terminal() {
-                eprintln!("Error cleaning up terminal: {e}");
-                std::process::exit(1);
+            Err(e) => {
+                eprintln!("Error during animation: {e}");
+                break;
             }
         }
-        Commands::Animate { text } => {
-            let frames = &*ANIMATE_FRAMES;
+    }
 
-            if !check_terminal_size().unwrap_or(false) {
-                println!("your terminal is too small for yi sang");
-                return;
-            }
-            
-            if let Err(e) = setup_terminal() {
-                eprintln!("Error setting up terminal: {e}");
-                std::process::exit(1);
-            }
-            
-            // Create broadcast channel for exit signals
-            let (exit_tx, _) = broadcast::channel::<()>(1);
-            
-            // Spawn the exit listener
-            spawn_exit_listener(exit_tx.clone());
-            
-            loop {
-                let exit_rx = exit_tx.subscribe();
-                match display_animation_once(frames, text.as_deref(), exit_rx).await {
-                    Ok(should_exit) => {
-                        if should_exit {
-                            break;
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("Error during animation: {e}");
-                        break;
-                    }
-                }
-            }
-            
-            if let Err(e) = cleanup_terminal() {
-                eprintln!("Error cleaning up terminal: {e}");
-                std::process::exit(1);
-            }
-        }
+    if let Err(e) = cleanup_terminal() {
+        eprintln!("Error cleaning up terminal: {e}");
+        std::process::exit(1);
     }
 }
