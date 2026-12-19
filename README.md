@@ -65,7 +65,7 @@ Want to create your own version with a different character? You can easily conve
 
 1. Extracts all frames from your GIF
 2. Converts each frame to ASCII art
-3. Auto-generates `src/frames.rs` with the correct frame count
+3. Saves them as `frames/frame_NNN.txt`, which `build.rs` compiles into the binary
 4. Updates `Cargo.toml` with your tool name
 5. Updates CLI configuration
 
@@ -85,6 +85,12 @@ Want to create your own version with a different character? You can easily conve
   - Edit `src/frames.rs` after generation to adjust timing
   - Default: 100ms per frame
   - Fast: 50-75ms, Slow: 150-200ms
+
+**Without the setup script:** a fresh clone builds as-is. When `frames/` does
+not exist, `build.rs` compiles in the placeholder frames from `frames.default/`
+(a small original robot) instead. Once `frames/` exists, its frames are used.
+If you create `frames/` by hand rather than with the setup script, run
+`touch build.rs` (or `cargo clean`) once so cargo notices it.
 
 For manual setup and advanced customization, see [Custom.md](Custom.md)
 

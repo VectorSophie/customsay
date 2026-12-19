@@ -121,97 +121,14 @@ echo -e "${GREEN}✓${NC} Converted $FRAME_COUNT frames to ASCII"
 # Clean up temp files
 rm -rf frames_temp
 
-# Step 3: Generate frames.rs
+# Step 3: Make cargo pick up the new frames/
 echo ""
-echo "Step 3: Generating src/frames.rs..."
+echo "Step 3: Registering frames/ with the build..."
 
-# Count animation frames (frame_001 onwards)
-ANIM_FRAME_COUNT=$((FRAME_COUNT - 1))
-
-cat > src/frames.rs << EOF
-use lazy_static::lazy_static;
-use std::sync::Arc;
-
-const ANIMATE_FRAMES_STR: [&str; $ANIM_FRAME_COUNT] = [
-EOF
-
-# Add include_str! for each frame (starting from frame_001)
-for i in $(seq 1 $ANIM_FRAME_COUNT); do
-    printf "    include_str!(\"../frames/frame_%03d.txt\"),\n" $i >> src/frames.rs
-done
-
-cat >> src/frames.rs << 'EOF'
-];
-
-#[derive(Debug, Clone)]
-pub struct Frame {
-    pub lines: Arc<[&'static str]>,
-}
-
-#[derive(Debug, Clone)]
-pub struct AnimatedFrames {
-    pub frames: Arc<[Frame]>,
-    pub interval_ms: Arc<[u64]>,
-}
-
-impl AnimatedFrames {
-    pub fn iter(&self) -> AnimatedFramesIterator {
-        AnimatedFramesIterator {
-            frames: self.frames.clone(),
-            interval_ms: self.interval_ms.clone(),
-            current_frame: 0,
-        }
-    }
-}
-
-pub struct AnimatedFramesIterator {
-    frames: Arc<[Frame]>,
-    interval_ms: Arc<[u64]>,
-    current_frame: usize,
-}
-
-impl Iterator for AnimatedFramesIterator {
-    type Item = (Frame, u64);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.frames.is_empty() || self.interval_ms.is_empty() {
-            return None;
-        }
-        let max_index = self.frames.len().max(self.interval_ms.len()) - 1;
-        if self.current_frame > max_index {
-            return None;
-        }
-        let frame = self.frames[self.current_frame].clone();
-        let interval = self.interval_ms[self.current_frame];
-        self.current_frame += 1;
-        Some((frame, interval))
-    }
-}
-
-lazy_static! {
-    pub static ref ANIMATE_FRAMES: AnimatedFrames = {
-        let frames = ANIMATE_FRAMES_STR
-            .iter()
-            .map(|frame| Frame {
-                lines: frame
-                    .lines()
-                    .map(|line| &line[0..line.len() - 1])
-                    .collect(),
-            })
-            .collect::<Box<[Frame]>>();
-        AnimatedFrames {
-            frames: Arc::from(frames),
-EOF
-
-echo "            interval_ms: Arc::new([100; $ANIM_FRAME_COUNT])," >> src/frames.rs
-
-cat >> src/frames.rs << 'EOF'
-        }
-    };
-}
-EOF
-
-echo -e "${GREEN}✓${NC} Generated src/frames.rs with $ANIM_FRAME_COUNT animation frames"
+# build.rs compiles frames/ in (falling back to frames.default/ when it is
+# missing); touching it makes cargo re-run it even if frames/ is new.
+touch build.rs
+echo -e "${GREEN}✓${NC} $((FRAME_COUNT > 1 ? FRAME_COUNT - 1 : FRAME_COUNT)) animation frames will be compiled in from frames/"
 
 # Step 4: Update Cargo.toml
 echo ""

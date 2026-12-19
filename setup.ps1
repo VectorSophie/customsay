@@ -120,96 +120,15 @@ Write-Host "✓ Converted $frameCount frames to ASCII" -ForegroundColor Green
 # Clean up temp files
 Remove-Item -Recurse -Force "frames_temp"
 
-# Step 3: Generate frames.rs
+# Step 3: Make cargo pick up the new frames/
 Write-Host ""
-Write-Host "Step 3: Generating src/frames.rs..."
+Write-Host "Step 3: Registering frames/ with the build..."
 
-$animFrameCount = $frameCount - 1
-
-$framesRsContent = @"
-use lazy_static::lazy_static;
-use std::sync::Arc;
-
-const ANIMATE_FRAMES_STR: [&str; $animFrameCount] = [
-
-"@
-
-# Add include_str! for each frame (starting from frame_001)
-for ($i = 1; $i -le $animFrameCount; $i++) {
-    $frameNum = $i.ToString("000")
-    $framesRsContent += "    include_str!(`"../frames/frame_$frameNum.txt`"),`n"
-}
-
-$framesRsContent += @"
-];
-
-#[derive(Debug, Clone)]
-pub struct Frame {
-    pub lines: Arc<[&'static str]>,
-}
-
-#[derive(Debug, Clone)]
-pub struct AnimatedFrames {
-    pub frames: Arc<[Frame]>,
-    pub interval_ms: Arc<[u64]>,
-}
-
-impl AnimatedFrames {
-    pub fn iter(&self) -> AnimatedFramesIterator {
-        AnimatedFramesIterator {
-            frames: self.frames.clone(),
-            interval_ms: self.interval_ms.clone(),
-            current_frame: 0,
-        }
-    }
-}
-
-pub struct AnimatedFramesIterator {
-    frames: Arc<[Frame]>,
-    interval_ms: Arc<[u64]>,
-    current_frame: usize,
-}
-
-impl Iterator for AnimatedFramesIterator {
-    type Item = (Frame, u64);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.frames.is_empty() || self.interval_ms.is_empty() {
-            return None;
-        }
-        let max_index = self.frames.len().max(self.interval_ms.len()) - 1;
-        if self.current_frame > max_index {
-            return None;
-        }
-        let frame = self.frames[self.current_frame].clone();
-        let interval = self.interval_ms[self.current_frame];
-        self.current_frame += 1;
-        Some((frame, interval))
-    }
-}
-
-lazy_static! {
-    pub static ref ANIMATE_FRAMES: AnimatedFrames = {
-        let frames = ANIMATE_FRAMES_STR
-            .iter()
-            .map(|frame| Frame {
-                lines: frame
-                    .lines()
-                    .map(|line| &line[0..line.len() - 1])
-                    .collect(),
-            })
-            .collect::<Box<[Frame]>>();
-        AnimatedFrames {
-            frames: Arc::from(frames),
-            interval_ms: Arc::new([100; $animFrameCount]),
-        }
-    };
-}
-
-"@
-
-Set-Content -Path "src/frames.rs" -Value $framesRsContent
-Write-Host "✓ Generated src/frames.rs with $animFrameCount animation frames" -ForegroundColor Green
+# build.rs compiles frames/ in (falling back to frames.default/ when it is
+# missing); touching it makes cargo re-run it even if frames/ is new.
+(Get-Item "build.rs").LastWriteTime = Get-Date
+$animFrameCount = if ($frameCount -gt 1) { $frameCount - 1 } else { $frameCount }
+Write-Host "✓ $animFrameCount animation frames will be compiled in from frames/" -ForegroundColor Green
 
 # Step 4: Update Cargo.toml
 Write-Host ""

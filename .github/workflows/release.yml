@@ -51,22 +51,30 @@ jobs:
       - name: Package (Unix)
         if: matrix.archive == 'tar.gz'
         run: |
+          # The binary is named after the package (setup.sh renames it).
+          name=$(sed -n 's/^name = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           cd target/${{ matrix.target }}/release
           if [ "${{ matrix.target }}" = "x86_64-pc-windows-gnu" ]; then
-            binary_name="yisangsay.exe"
+            binary_name="$name.exe"
           else
-            binary_name="yisangsay"
+            binary_name="$name"
           fi
 
           # Create package directory
-          pkg_dir="yisangsay-${{ matrix.target }}"
+          pkg_dir="$name-${{ matrix.target }}"
           mkdir -p "$pkg_dir"
 
           # Copy binary
           cp "$binary_name" "$pkg_dir/"
 
-          # Copy frames directory
-          cp -r ../../../frames "$pkg_dir/"
+          # Frames are compiled into the binary; also ship the source frames
+          # (frames/ from setup.sh, else the frames.default/ placeholders)
+          # for use with --frames.
+          if [ -d ../../../frames ]; then
+            cp -r ../../../frames "$pkg_dir/"
+          else
+            cp -r ../../../frames.default "$pkg_dir/frames"
+          fi
 
           # Copy README and LICENSE
           cp ../../../README.md "$pkg_dir/"
@@ -79,18 +87,25 @@ jobs:
       - name: Package (Windows)
         if: matrix.archive == 'zip'
         run: |
+          name=$(sed -n 's/^name = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           cd target/${{ matrix.target }}/release
-          binary_name="yisangsay.exe"
+          binary_name="$name.exe"
 
           # Create package directory
-          pkg_dir="yisangsay-${{ matrix.target }}"
+          pkg_dir="$name-${{ matrix.target }}"
           mkdir -p "$pkg_dir"
 
           # Copy binary
           cp "$binary_name" "$pkg_dir/"
 
-          # Copy frames directory
-          cp -r ../../../frames "$pkg_dir/"
+          # Frames are compiled into the binary; also ship the source frames
+          # (frames/ from setup.sh, else the frames.default/ placeholders)
+          # for use with --frames.
+          if [ -d ../../../frames ]; then
+            cp -r ../../../frames "$pkg_dir/"
+          else
+            cp -r ../../../frames.default "$pkg_dir/frames"
+          fi
 
           # Copy README and LICENSE
           cp ../../../README.md "$pkg_dir/"

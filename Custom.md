@@ -84,7 +84,7 @@ sudo apt install imagemagick jp2a
 The setup script automatically:
 - Extracts all frames from your GIF
 - Converts each frame to ASCII art
-- Generates `src/frames.rs` with correct frame count
+- Saves them in `frames/`, which `build.rs` compiles in (placeholder frames from `frames.default/` are used when `frames/` is missing)
 - Updates `Cargo.toml` with your tool name
 - Updates `src/cli.rs` with your CLI name
 
@@ -114,7 +114,7 @@ The setup script automatically:
 
 - **Adjust Speed:** After setup, edit `src/frames.rs` and change the interval values:
   ```rust
-  interval_ms: Arc::new([100; 29]),  // Change 100 to 50 (faster) or 200 (slower)
+  interval_ms: Arc::new([100; ANIMATE_FRAMES_STR.len()]),  // Change 100 to 50 (faster) or 200 (slower)
   ```
 
 ### Troubleshooting
